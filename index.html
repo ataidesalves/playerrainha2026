@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Reprodutor MP3</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#9aa7b2}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Arial;background:linear-gradient(180deg,#071027 0%, #081427 100%);color:#e6eef6}
+    .container{max-width:900px;margin:24px auto;padding:20px;background:rgba(255,255,255,0.03);border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    h1{margin:0 0 12px;font-size:20px}
+    .playlist{list-style:none;padding:0;margin:8px 0 120px;border-radius:8px;overflow:hidden}
+    .track{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,0.03);cursor:pointer}
+    .track:last-child{border-bottom:0}
+    .track .meta{flex:1}
+    .track .title{font-weight:600}
+    .track .sub{font-size:13px;color:var(--muted)}
+    .track.playing{background:linear-gradient(90deg, rgba(6,182,212,0.06), transparent)}
+
+    /* Barra fixa inferior */
+    .player-bottom{position:fixed;left:0;right:0;bottom:0;background:rgba(5,10,18,0.95);padding:10px 16px;display:flex;flex-direction:column;gap:8px;align-items:center}
+    .progress-wrap{width:100%;max-width:900px}
+    .progress{appearance:none;width:100%;height:8px;border-radius:999px;background:linear-gradient(90deg,#1f2937 0,#111827 100%);outline:none}
+    .progress::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px rgba(6,182,212,0.08)}
+    .controls{display:flex;gap:18px;align-items:center}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:10px;min-width:56px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+    .btn.play{background:linear-gradient(90deg, rgba(6,182,212,0.14), rgba(6,182,212,0.06));border-color:rgba(6,182,212,0.18);min-width:72px}
+    .time{font-size:13px;color:var(--muted);min-width:88px;text-align:center}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+    @media (max-width:640px){.container{margin:8px;padding:12px}.controls{gap:8px}.btn{padding:8px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Rainha Musical 2026 MP3 — Playlist</h1>
+    <p>Clique em uma faixa para reproduzir. Use os botões abaixo ou teclas multimídia (quando suportado).</p>
+
+    <ul id="playlist" class="playlist" aria-label="Lista de músicas"></ul>
+
+    <!-- Elemento audio escondido (controlado por JS) -->
+    <audio id="audio" preload="metadata"></audio>
+  </div>
+
+  <!-- Player fixo embaixo -->
+  <div class="player-bottom" role="region" aria-label="Controles do player">
+    <div class="progress-wrap">
+      <input id="progress" class="progress" type="range" min="0" max="100" value="0" aria-label="Barra de progresso" />
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:center;gap:12px;max-width:900px;width:100%">
+      <div class="controls">
+        <button id="prevBtn" class="btn" title="Faixa anterior" aria-label="Faixa anterior">⏮</button>
+        <button id="playBtn" class="btn play" title="Play/Pause" aria-label="Play/Pause"▶️</button>
+        <button id="nextBtn" class="btn" title="Próxima faixa" aria-label="Próxima faixa">⏭</button>
+      </div>
+      <div class="time" aria-live="polite"><span id="currentTime">0:00</span> / <span id="duration">0:00</span></div>
+    </div>
+  </div>
+
+  <script>
+    // Playlist — substitua 'src' pelos caminhos reais dos seus arquivos mp3
+    const tracks = [
+      {title: 'Fígado de Aço (Ao Vivo)', artist: 'Rainha Musical', src: './1) Fígado de Aço (Ao Vivo).mp3'},      
+      {title: 'Fio da Navalha (Ao Vivo)', artist: 'Rainha Musical', src: './2) Fio da Navalha (Ao Vivo).mp3'},
+      {title: 'Sargentão (Ao Vivo)', artist: 'Rainha Musical', src: './3) Sargentão (Ao Vivo).mp3'},
+      {title: 'Massacrou Meu Coração (Ao Vivo)', artist: 'Rainha Musical', src: './4) Massacrou Meu Coração (Ao Vivo).mp3'},
+      {title: 'Bilu Bilu (Ao Vivo)', artist: 'Rainha Musical', src: './5) Bilu Bilu (Ao Vivo).mp3'},
+      {title: 'Acertei Bonito (Ao Vivo)', artist: 'Rainha Musical', src: './6) Acertei Bonito (Ao Vivo).mp3'},
+      {title: 'Teu Nome na Boca (Ao Vivo)', artist: 'Rainha Musical', src: './7) Teu Nome na Boca (Ao Vivo).mp3'},
+      {title: 'Coração Remendado (Ao Vivo)', artist: 'Rainha Musical', src: './8) Coração Remendado (Ao Vivo).mp3'},      
+    ];
+
+    const playlistEl = document.getElementById('playlist');
+    const audio = document.getElementById('audio');
+    const playBtn = document.getElementById('playBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const progress = document.getElementById('progress');
+    const currentTimeEl = document.getElementById('currentTime');
+    const durationEl = document.getElementById('duration');
+
+    let currentIndex = 0;
+    let isPlaying = false;
+    let userDragging = false;
+
+    function formatTime(sec){
+      if (!isFinite(sec)) return '0:00';
+      const s = Math.floor(sec % 60).toString().padStart(2,'0');
+      const m = Math.floor(sec / 60);
+      return m + ':' + s;
+    }
+
+    function renderPlaylist(){
+      playlistEl.innerHTML = '';
+      tracks.forEach((t, i) =>{
+        const li = document.createElement('li');
+        li.className = 'track' + (i===currentIndex ? ' playing' : '');
+        li.tabIndex = 0;
+        li.innerHTML = `<div class="meta"><div class="title">${t.title}</div><div class="sub">${t.artist}</div></div>`;
+        li.addEventListener('click', ()=> selectTrack(i));
+        li.addEventListener('keydown', (e)=>{ if(e.key==='Enter'||e.key===' ') { e.preventDefault(); selectTrack(i); } });
+        playlistEl.appendChild(li);
+      });
+    }
+
+    function selectTrack(index){
+      if(index < 0) index = tracks.length -1;
+      if(index >= tracks.length) index = 0;
+      currentIndex = index;
+      audio.src = tracks[currentIndex].src;
+      audio.load();
+      play();
+      renderPlaylist();
+      updateMediaSession();
+    }
+
+    function play(){
+      audio.play().then(()=>{
+        isPlaying = true;
+        playBtn.textContent = '⏸';
+      }).catch(err=>{
+        // Autoplay/permission issues — usuário precisa interagir
+        console.warn('Não foi possível reproduzir automaticamente:', err);
+      });
+    }
+    function pause(){
+      audio.pause();
+      isPlaying = false;
+      playBtn.textContent = '▶️';
+    }
+
+    playBtn.addEventListener('click', ()=>{
+      if(!audio.src) selectTrack(currentIndex);
+      if(isPlaying) pause(); else play();
+    });
+
+    prevBtn.addEventListener('click', ()=>{ selectTrack(currentIndex - 1); });
+    nextBtn.addEventListener('click', ()=>{ selectTrack(currentIndex + 1); });
+
+    // Atualiza barra de progresso conforme o áudio toca
+    audio.addEventListener('timeupdate', ()=>{
+      if(!userDragging && audio.duration){
+        const pct = (audio.currentTime / audio.duration) * 100;
+        progress.value = pct;
+      }
+      currentTimeEl.textContent = formatTime(audio.currentTime);
+    });
+
+    audio.addEventListener('loadedmetadata', ()=>{
+      durationEl.textContent = formatTime(audio.duration);
+      updateMediaSession();
+    });
+
+    audio.addEventListener('ended', ()=>{ selectTrack(currentIndex + 1); });
+
+    // Interação com a barra de progresso
+    progress.addEventListener('input', ()=>{ userDragging = true; });
+    progress.addEventListener('change', ()=>{
+      if(audio.duration){
+        audio.currentTime = (progress.value/100) * audio.duration;
+      }
+      userDragging = false;
+    });
+
+    // Atalhos de teclado (quando a página estiver focada)
+    document.addEventListener('keydown', (e)=>{
+      // Espaço = play/pause (evita scroll)
+      if(e.code === 'Space'){
+        e.preventDefault();
+        if(!audio.src) selectTrack(currentIndex);
+        isPlaying ? pause() : play();
+      }
+      if(e.key === 'ArrowLeft'){
+        selectTrack(currentIndex - 1);
+      }
+      if(e.key === 'ArrowRight'){
+        selectTrack(currentIndex + 1);
+      }
+    });
+
+    // Media Session API — responde a teclas multimídia quando o navegador/sistema suportam
+    function updateMediaSession(){
+      if('mediaSession' in navigator){
+        try{
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: tracks[currentIndex].title,
+            artist: tracks[currentIndex].artist,
+            album: '',
+            artwork: [
+              // opcional: URLs para imagens em diferentes tamanhos
+              // {src: 'artwork-96.png', sizes:'96x96', type:'image/png'}
+            ]
+          });
+
+          navigator.mediaSession.setActionHandler('play', ()=>{ play(); });
+          navigator.mediaSession.setActionHandler('pause', ()=>{ pause(); });
+          navigator.mediaSession.setActionHandler('previoustrack', ()=>{ selectTrack(currentIndex - 1); });
+          navigator.mediaSession.setActionHandler('nexttrack', ()=>{ selectTrack(currentIndex + 1); });
+          // outras ações possíveis: 'seekbackward','seekforward','seekto'
+        }catch(err){
+          console.warn('Erro ao configurar Media Session:', err);
+        }
+      }
+    }
+
+    // Inicializa
+    renderPlaylist();
+    // não seleciona automaticamente — espera interação do usuário
+
+    // Dica opcional: se você hospedar em HTTPS e o navegador suportar, as teclas multimídia
+    // do teclado (play/pausa / next / prev) serão mapeadas para os handlers acima.
+  </script>
+</body>
+</html>
